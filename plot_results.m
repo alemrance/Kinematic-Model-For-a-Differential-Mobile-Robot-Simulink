@@ -79,7 +79,45 @@ for i = 1:3
 end
 inside = mean(all(abs(E_ekf(k,:)) <= sig3(k,:), 2)) * 100;
 fprintf('EKF error inside 3-sigma bounds: %.1f %% of the time\n', inside);
-fprintf('Saved 5 figures to the images/ folder.\n');
+
+%% EKF consistency: share of time the error is inside +-1/2/3 sigma (t > 5 s)
+% A consistent filter gives about 68 / 95 / 99.7 %.
+sig1 = sqrt(Pk);
+fprintf('\nEKF consistency (t > 5 s)   expected: 68%% / 95%% / 99.7%%\n');
+fprintf('%-8s %8s %8s %8s\n', 'State', '1-sigma', '2-sigma', '3-sigma');
+stateNames = {'x', 'y', 'theta'};
+for i = 1:3
+    e = abs(E_ekf(k,i)); s1 = sig1(k,i);
+    fprintf('%-8s %7.0f%% %7.0f%% %7.0f%%\n', stateNames{i}, ...
+        100*mean(e <= s1), 100*mean(e <= 2*s1), 100*mean(e <= 3*s1));
+end
+
+nFig = 5;
+%% Gyro bias estimate (only if the EKF logs it: ekfBias = [b_hat; P_bb])
+if isprop(out, 'ekfBias') || any(strcmp(out.who, 'ekfBias'))
+    tb = out.ekfBias.Time;
+    B  = toNk(out.ekfBias, 2);               % [b_hat, P_bb]
+    bTrue = -0.005;                          % "Bias of gyro" block in the Sensors subsystem
+    sb = sqrt(B(:,2));
+    fprintf('\nGyro bias estimate (true value %.4f rad/s)\n', bTrue);
+    fprintf('%6s %12s %12s\n', 't [s]', 'b_hat', 'sigma_b');
+    for tt = [1 10 30 60]
+        [~, i] = min(abs(tb - tt));
+        fprintf('%6d %12.4f %12.4f\n', tt, B(i,1), sb(i));
+    end
+
+    f6 = figure('Name', 'Gyro bias estimate');
+    plot(tb, B(:,1), 'g', 'LineWidth', 1.2); hold on
+    plot(tb, B(:,1) + 3*sb, '--', tb, B(:,1) - 3*sb, '--', 'Color', [0.6 0.6 0.6])
+    yline(bTrue, 'r', 'LineWidth', 1.2); hold off; grid on
+    ylim(bTrue + [-0.03 0.03])
+    xlabel('Time [s]'); ylabel('b [rad/s]')
+    title('EKF gyro bias estimate')
+    legend('b estimate', '\pm3\sigma', '', 'True bias', 'Location', 'best')
+    exportgraphics(f6, fullfile(imgDir, 'gyro_bias_estimate.png'), 'Resolution', 150)
+    nFig = 6;
+end
+fprintf('\nSaved %d figures to the images/ folder.\n', nFig);
 
 %% Local functions
 function A = toNk(ts, n)
@@ -97,7 +135,7 @@ for i = 1:3
     subplot(3,1,i)
     plot(t, E(:,i), 'LineWidth', 1.2); grid on; hold on
     if ~isempty(bounds)
-        plot(t,  bounds(:,i), 'k--', t, -bounds(:,i), 'k--')
+        plot(t, bounds(:,i), '--', t, -bounds(:,i), '--', 'Color', [0.6 0.6 0.6])
     end
     hold off
     ylabel(labels{i})
